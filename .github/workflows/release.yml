@@ -1,0 +1,94 @@
+name: DevSuite stable release
+on:
+  workflow_run: { workflows: ['DevSuite CI'], types: [completed] }
+  workflow_dispatch:
+    inputs:
+      candidate_run: { description: Successful tag CI run ID, required: true, type: string }
+      digest: { description: SHA-256 of the original tag archive, required: true, type: string }
+permissions: {}
+concurrency: ${{ github.event_name == 'workflow_dispatch' && 'devsuite-stable' || github.run_id }}
+env:
+  CI_RUN: ${{ inputs.candidate_run }}
+  EXPECTED_SHA256: ${{ inputs.digest }}
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  dispatch:
+    if: >-
+      github.event_name == 'workflow_run' && github.repository == 'Error0Function/dsh-plugin-devsuite' &&
+      github.event.repository.private == false && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: { contents: read, actions: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version-file: .node-version, package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: kit-${{ github.event.workflow_run.head_sha }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: dist
+      - run: node scripts/delivery.mjs dispatch
+  npm:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' &&
+      github.repository == 'Error0Function/dsh-plugin-devsuite' && github.event.repository.private == false
+    environment: release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions: { contents: read, actions: read, id-token: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version-file: .node-version, package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: kit-${{ github.sha }}
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: dist
+      - id: plan
+        run: node scripts/delivery.mjs plan
+      - if: steps.plan.outputs.publish == 'true'
+        run: npm publish dist/kit.tgz --registry=https://registry.npmjs.org --access public --ignore-scripts --provenance
+      - run: node scripts/delivery.mjs npm
+        env: { NPM_UPLOADED: "${{ steps.plan.outputs.publish }}" }
+      - name: Verify registry signatures and attestations from a fresh install
+        run: |
+          cd "$(mktemp -d)"
+          npm init -y
+          npm install --registry=https://registry.npmjs.org --ignore-scripts --save-exact "dsh-plugin-devsuite@$GITHUB_REF_NAME"
+          npm audit signatures --registry=https://registry.npmjs.org
+      - run: echo "npm publish executed ${{ steps.plan.outputs.publish }}" >> "$GITHUB_STEP_SUMMARY"
+  github:
+    needs: npm
+    environment: release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions: { contents: write, actions: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version-file: .node-version, package-manager-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: kit-${{ github.sha }}
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+          path: dist
+      - id: plan
+        run: node scripts/delivery.mjs plan
+      - run: node scripts/delivery.mjs npm
+      - if: steps.plan.outputs.create == 'true'
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+      - if: steps.plan.outputs.archive == 'true'
+        run: gh release upload "$GITHUB_REF_NAME" dist/kit.tgz
+      - if: steps.plan.outputs.checksum == 'true'
+        run: gh release upload "$GITHUB_REF_NAME" dist/SHA256
+      - run: node scripts/delivery.mjs verify

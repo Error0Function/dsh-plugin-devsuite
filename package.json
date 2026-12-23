@@ -1,0 +1,46 @@
+{
+  "name": "dsh-plugin-devsuite",
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": "Error0Function",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Error0Function/dsh-plugin-devsuite.git"
+  },
+  "homepage": "https://github.com/Error0Function/dsh-plugin-devsuite",
+  "bugs": {
+    "url": "https://github.com/Error0Function/dsh-plugin-devsuite/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1"
+  },
+  "packageManager": "pnpm@12.29.0",
+  "files": [
+    "src/*.mjs",
+    "src/*.d.mts",
+    "examples"
+  ],
+  "exports": {
+    "./commands": "./src/commands-public.mjs",
+    "./versions": "./src/versions-public.mjs",
+    "./inventory": "./src/dsh-inventory.mjs",
+    "./checks": "./src/checks-public.mjs",
+    "./ci": "./src/ci.mjs",
+    "./web": "./src/web-public.mjs",
+    "./host": "./src/host.mjs",
+    "./profile": "./src/profile.mjs",
+    "./web-operations": "./src/web-operations.mjs",
+    "./web-failure": "./src/web-failure.mjs",
+    "./release": "./src/release-public.mjs",
+    "./watch": "./src/watch-public.mjs",
+    "./watch-plan": "./src/watch-plan-public.mjs",
+    "./suite": "./src/suite.mjs"
+  },
+  "bin": {
+    "dsh-plugin-devsuite": "./src/ci.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}

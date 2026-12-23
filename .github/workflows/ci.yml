@@ -1,0 +1,53 @@
+name: DevSuite CI
+on:
+  push: { branches: [main], tags: ['[0-9]+.[0-9]+.[0-9]+*'] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  pack:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      sha256: ${{ steps.record.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version-file: .node-version, package-manager-cache: false }
+      - run: mkdir dist && pnpm pack --out dist/kit.tgz
+      - id: record
+        run: |
+          node scripts/artifact.mjs record
+          echo "sha256=$(cat dist/SHA256)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: 'kit-${{ github.sha }}', path: dist, if-no-files-found: error }
+  check:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-26.04, node: '24.22.3' }
+          - { os: ubuntu-26.04, node: '26.13.1' }
+          - { os: windows-2025, node: '26.13.1' }
+          - { os: macos-26, node: '26.13.1' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version: '${{ matrix.node }}', package-manager-cache: false }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with: { name: 'kit-${{ github.sha }}', path: dist }
+      - name: Install the pinned consumer compiler outside the checkout
+        run: npm install --prefix "${{ runner.temp }}/compiler" typescript@6.0.3 --ignore-scripts --no-audit --registry=https://registry.npmjs.org
+      - run: node scripts/artifact.mjs verify
+        env:
+          TSC_PATH: ${{ runner.temp }}/compiler/node_modules/typescript/bin/tsc
+          EXPECTED_SHA256: ${{ needs.pack.outputs.sha256 }}

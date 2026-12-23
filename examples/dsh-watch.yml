@@ -1,0 +1,83 @@
+name: DSH version watch
+on:
+  schedule: [{ cron: '23 * * * *' }]
+  workflow_dispatch:
+    inputs:
+      verify_version: { description: DSH version to retest on main, type: string, required: true }
+concurrency: { group: dsh-version-watch, cancel-in-progress: false }
+permissions: { contents: read }
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+jobs:
+  select:
+    if: github.event_name == 'workflow_dispatch' || vars.DSH_WATCH_ENABLED == 'true'
+    runs-on: ubuntu-26.04
+    permissions: { contents: read, issues: read }
+    outputs:
+      version: ${{ steps.select.outputs.version }}
+      state: ${{ steps.select.outputs.state }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with: { persist-credentials: false, ref: main, fetch-depth: 0 }
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 5
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 5
+        with: { node-version-file: .node-version, package-manager-cache: false }
+      - id: select
+        timeout-minutes: 5
+        env:
+          WATCH_TOKEN: ${{ github.token }}
+          VERIFY_VERSION: ${{ inputs.verify_version }}
+          WATCH_PRIVATE: ${{ github.event.repository.private }}
+        run: node scripts/ci.mjs watch select
+  check:
+    needs: select
+    if: needs.select.outputs.version != ''
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: { runner: [ubuntu-26.04, windows-2025] }
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - run: node scripts/ci.mjs fetch
+        timeout-minutes: 5
+        env: { CI_DSH_VERSION: '${{ needs.select.outputs.version }}' }
+      - run: node scripts/ci.mjs watch check
+        timeout-minutes: 5
+        env:
+          WATCH_STATE: ${{ needs.select.outputs.state }}
+          WATCH_RUNNER: ${{ matrix.runner }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        timeout-minutes: 5
+        with:
+          name: watch-${{ matrix.runner }}
+          path: ${{ runner.temp }}/dsh-watch/result.json
+          if-no-files-found: warn
+  issue:
+    needs: [select, check]
+    if: always() && needs.select.result == 'success' && needs.select.outputs.version != ''
+    runs-on: ubuntu-26.04
+    permissions: { contents: read, issues: write }
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with: { pattern: 'watch-*', path: '${{ runner.temp }}/dsh-watch/results' }
+      - run: node scripts/ci.mjs watch issue
+        timeout-minutes: 5
+        if: always()
+        env:
+          WATCH_TOKEN: ${{ github.token }}
+          WATCH_STATE: ${{ needs.select.outputs.state }}
