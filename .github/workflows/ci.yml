@@ -19,7 +19,8 @@ jobs:
       - run: mkdir dist && pnpm pack --out dist/kit.tgz
       - id: record
         run: |
-          node scripts/artifact.mjs record
+          npm publish ./dist/kit.tgz --registry=https://registry.npmjs.org --access public --ignore-scripts --provenance --dry-run --offline --json > "$RUNNER_TEMP/npm-preview.json"
+          node scripts/artifact.mjs record "$RUNNER_TEMP/npm-preview.json"
           echo "sha256=$(cat dist/SHA256)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: { name: 'kit-${{ github.sha }}', path: dist, if-no-files-found: error }

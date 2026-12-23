@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { hash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { verifyPreview } from '../scripts/artifact.mjs'
 import { afterNpmUpload, approve, dispatchCandidate, inspectDelivery, verifyStatement } from '../scripts/delivery.mjs'
 
 const repository = 'Error0Function/dsh-plugin-devsuite', name = 'dsh-plugin-devsuite', tag = '1.2.3', commit = 'a'.repeat(40)
@@ -128,11 +129,24 @@ test('provenance binds workflow, ref, commit and subject', () => {
   assert.throws(check)
 })
 
+test('npm preview must identify the package and the exact packed bytes', () => {
+  const candidate = { manifest: { name, version: tag }, bytes }
+  const preview = { id: `${name}@${tag}`, integrity: `sha512-${hash('sha512', bytes, 'base64')}` }
+  verifyPreview({ [name]: preview }, candidate)
+  assert.throws(() => verifyPreview({ [name]: { ...preview, id: name } }, candidate), /publish target/)
+  assert.throws(() => verifyPreview({ [name]: preview }, { ...candidate, bytes: Buffer.from('other') }), /publish archive/)
+})
+
 test('only CI packs and the release workflow isolates writes, release environments and pinned actions', () => {
   const ci = readFileSync('.github/workflows/ci.yml', 'utf8')
   const release = readFileSync('.github/workflows/release.yml', 'utf8')
   assert.equal(ci.match(/pnpm pack/g).length, 1)
-  assert.doesNotMatch(ci, /: write|publish/)
+  const command = 'npm publish ./dist/kit.tgz --registry=https://registry.npmjs.org --access public --ignore-scripts --provenance'
+  const preview = `${command} --dry-run --offline --json > "$RUNNER_TEMP/npm-preview.json"`
+  assert.ok(ci.includes(preview))
+  assert.doesNotMatch(ci.replace(preview, ''), /: write|publish/)
+  assert.ok(ci.includes('node scripts/artifact.mjs record "$RUNNER_TEMP/npm-preview.json"'))
+  assert.ok(release.split(/\r?\n/).some(line => line.trim() === `run: ${command}`))
   assert.doesNotMatch(release, /pnpm pack|--clobber|NPM_TOKEN|secrets\./)
   for (const step of (ci + release).matchAll(/uses: (.*)/g)) assert.match(step[1], /@[a-f0-9]{40}(?:\s+#.*)?\s*$/)
   assert.match(release, /workflow_run:/)

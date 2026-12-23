@@ -55,7 +55,7 @@ jobs:
       - id: plan
         run: node scripts/delivery.mjs plan
       - if: steps.plan.outputs.publish == 'true'
-        run: npm publish dist/kit.tgz --registry=https://registry.npmjs.org --access public --ignore-scripts --provenance
+        run: npm publish ./dist/kit.tgz --registry=https://registry.npmjs.org --access public --ignore-scripts --provenance
       - run: node scripts/delivery.mjs npm
         env: { NPM_UPLOADED: "${{ steps.plan.outputs.publish }}" }
       - name: Verify registry signatures and attestations from a fresh install

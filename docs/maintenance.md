@@ -24,7 +24,9 @@ tar -tzf dist/kit.tgz
 
 The package contains its manifest, MIT [license](../LICENSE), source, type declarations, and examples. pnpm removes `packageManager` from the packed manifest. The documentation stays in Git and is not included in the npm package.
 
-The [archive verification script](../scripts/artifact.mjs) uses the `record` command in the pack job to record the commit, run ID, tag, and digest. Its `verify` command checks the archive against `EXPECTED_SHA256`, imports the public entry points from outside the checkout, and runs the CLI. To verify the type declarations, set `TSC_PATH` to the TypeScript 6.0.3 `bin/tsc`.
+The pack job runs the release command with `--dry-run --offline --json`. Keep the `./` in `npm publish ./dist/kit.tgz`: npm can interpret `dist/kit.tgz` as a GitHub repository. The [archive verification script](../scripts/artifact.mjs) checks the preview’s package ID and SHA-512 integrity against the tarball before `record` saves the commit, run ID, tag, and digest.
+
+Its `verify` command checks the archive against `EXPECTED_SHA256`, imports the public entry points from outside the checkout, and runs the CLI. To verify the type declarations, set `TSC_PATH` to the TypeScript 6.0.3 `bin/tsc`.
 
 ## Publish a stable version
 

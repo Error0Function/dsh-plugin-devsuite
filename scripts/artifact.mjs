@@ -7,7 +7,14 @@ import { tmpdir } from 'node:os'
 import { releaseVersion } from '../src/dsh-versions.mjs'
 
 export const archivePath = 'dist/kit.tgz', digestPath = 'dist/SHA256'
-export function artifact(env, record = false) {
+
+export function verifyPreview(report, { manifest, bytes }) {
+  const preview = report[manifest.name]
+  assert.equal(preview?.id, `${manifest.name}@${manifest.version}`, 'npm publish target')
+  assert.equal(preview.integrity, `sha512-${hash('sha512', bytes, 'base64')}`, 'npm publish archive')
+}
+
+export function artifact(env, previewPath) {
   const manifest = JSON.parse(readFileSync('package.json'))
   const { name, version } = manifest
   const bytes = readFileSync(archivePath)
@@ -30,7 +37,8 @@ export function artifact(env, record = false) {
   assert.ok(env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID)
   const identity = { name, version, repository: env.GITHUB_REPOSITORY, commit, tag, run: env.GITHUB_RUN_ID, sha256 }
   const checksum = Buffer.from(sha256 + '\n')
-  if (record) {
+  if (previewPath) {
+    verifyPreview(JSON.parse(readFileSync(previewPath)), { manifest, bytes })
     writeFileSync('dist/candidate.json', JSON.stringify(identity, null, 2) + '\n')
     writeFileSync(digestPath, checksum)
   } else {
@@ -64,7 +72,8 @@ function consume({ bytes, manifest }) {
 
 if (import.meta.main) {
   const record = process.argv[2] === 'record'
-  const candidate = artifact(process.env, record)
+  if (record) assert.ok(process.argv[3], 'Expected the npm dry-run JSON file')
+  const candidate = artifact(process.env, record ? process.argv[3] : undefined)
   console.log(candidate.identity)
   if (!record) consume(candidate)
 }
